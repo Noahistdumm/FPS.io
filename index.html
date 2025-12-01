@@ -3,28 +3,201 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>FPS IO</title>
-<link rel="stylesheet" href="style.css">
+<title>FPS IO 3D</title>
+<style>
+body { margin:0; overflow:hidden; font-family:Arial,sans-serif; }
+canvas { display:block; }
+#uiOverlay, #shopOverlay, #crateOverlay, #skinOverlay {
+  position:absolute; top:0; left:0; width:100%; height:100%;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  background:rgba(0,0,0,0.8); color:white; font-size:24px;
+  display:none;
+}
+button { margin:10px; padding:15px 30px; font-size:18px; cursor:pointer; }
+.joystick { position:absolute; width:120px; height:120px; border-radius:50%; background:rgba(255,255,255,0.2); }
+.joystickInner { position:absolute; top:35px; left:35px; width:50px; height:50px; border-radius:50%; background:rgba(255,255,255,0.5); }
+#joystickLeft { bottom:50px; left:50px; } 
+#joystickRight { bottom:50px; right:50px; }
+</style>
 </head>
 <body>
 
-<canvas id="gameCanvas" width="800" height="600"></canvas>
-
-<div id="joystickLeft" class="joystick">
-  <div class="joystickInner"></div>
-</div>
-
-<div id="joystickRight" class="joystick" style="right:50px; bottom:50px;">
-  <div class="joystickInner"></div>
-</div>
-
-<div id="startScreen">
-  <div>FPS IO</div>
+<div id="uiOverlay">
+  <div>FPS IO 3D</div>
   <button id="btnPlay">Play</button>
   <button id="btnShop">Shop</button>
   <button id="btnCrates">Crates</button>
+  <button id="btnSkins">Skins</button>
 </div>
 
-<script type="module" src="main.js"></script>
+<div id="shopOverlay">
+  <div>Shop - HP: <span id="hpDisplay">100</span></div>
+  <button data-cost="20" data-item="Sword">Kaufe Sword (20 HP)</button>
+  <button data-cost="30" data-item="Gun">Kaufe Gun (30 HP)</button>
+  <button id="btnShopBack">Zurück</button>
+</div>
+
+<div id="crateOverlay">
+  <div>Crates</div>
+  <button id="openCrate">Öffne Crate (+Random Item)</button>
+  <button id="btnCrateBack">Zurück</button>
+</div>
+
+<div id="skinOverlay">
+  <div>Skins</div>
+  <button data-skin="blue">Blau</button>
+  <button data-skin="green">Grün</button>
+  <button id="btnSkinBack">Zurück</button>
+</div>
+
+<div id="joystickLeft"><div class="joystickInner"></div></div>
+<div id="joystickRight"><div class="joystickInner"></div></div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.163.0/build/three.module.js';
+import { PointerLockControls } from 'https://cdn.jsdelivr.net/npm/three@0.163.0/examples/jsm/controls/PointerLockControls.js';
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-database.js";
+
+// --- Firebase ---
+const firebaseConfig = {
+  apiKey: "AIzaSyATET7R0SplwxV3XBRbtYi5EFIRIEEQUDE",
+  authDomain: "fpsio-ecd0d.firebaseapp.com",
+  databaseURL: "https://fpsio-ecd0d-default-rtdb.firebaseio.com",
+  projectId: "fpsio-ecd0d",
+  storageBucket: "fpsio-ecd0d.appspot.com",
+  messagingSenderId: "1034267085728",
+  appId: "1:1034267085:web:e9a9080faa84090fc5b2c5"
+};
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+
+// --- Scene ---
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x88ccee);
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+const renderer = new THREE.WebGLRenderer();
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+// --- Floor & Light ---
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(200,200), new THREE.MeshStandardMaterial({color:0x555555}));
+floor.rotation.x=-Math.PI/2;
+scene.add(floor);
+scene.add(new THREE.DirectionalLight(0xffffff,1).position.set(10,20,10));
+
+// --- Player & Controls ---
+const controls = new PointerLockControls(camera, document.body);
+const uiOverlay = document.getElementById('uiOverlay');
+document.getElementById('btnPlay').addEventListener('click',()=>{ controls.lock(); uiOverlay.style.display='none'; });
+camera.position.set(0,2,5);
+
+// --- Player Data ---
+const playerId = 'player_'+Math.floor(Math.random()*10000);
+let playerData={x:0,y:0,z:0,hp:100,skin:'blue'};
+let otherPlayers={};
+onValue(ref(db,'players'), snapshot=>{ otherPlayers=snapshot.val()||{}; });
+
+// --- HP Display ---
+const hpDisplay = document.getElementById('hpDisplay');
+
+// --- Overlays ---
+const shopOverlay=document.getElementById('shopOverlay');
+const crateOverlay=document.getElementById('crateOverlay');
+const skinOverlay=document.getElementById('skinOverlay');
+
+document.getElementById('btnShop').addEventListener('click',()=>{ shopOverlay.style.display='flex'; });
+document.getElementById('btnShopBack').addEventListener('click',()=>{ shopOverlay.style.display='none'; });
+document.getElementById('btnCrates').addEventListener('click',()=>{ crateOverlay.style.display='flex'; });
+document.getElementById('btnCrateBack').addEventListener('click',()=>{ crateOverlay.style.display='none'; });
+document.getElementById('btnSkins').addEventListener('click',()=>{ skinOverlay.style.display='flex'; });
+document.getElementById('btnSkinBack').addEventListener('click',()=>{ skinOverlay.style.display='none'; });
+
+// --- Shop Buttons ---
+shopOverlay.querySelectorAll('button[data-item]').forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    const cost=parseInt(btn.dataset.cost);
+    const item=btn.dataset.item;
+    if(playerData.hp>=cost){ playerData.hp-=cost; alert('Du hast '+item+' gekauft!'); hpDisplay.textContent=playerData.hp; }
+    else alert('Nicht genug HP!');
+  });
+});
+
+// --- Crate Button ---
+document.getElementById('openCrate').addEventListener('click',()=>{
+  const items=['Sword','Gun','Shield','Potion'];
+  const item=items[Math.floor(Math.random()*items.length)];
+  alert('Du hast ein '+item+' bekommen!');
+  crateOverlay.style.display='none';
+});
+
+// --- Skin Buttons ---
+skinOverlay.querySelectorAll('button[data-skin]').forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    playerData.skin=btn.dataset.skin;
+    alert('Skin geändert zu '+playerData.skin);
+    skinOverlay.style.display='none';
+  });
+});
+
+// --- Joysticks ---
+let joystickLeft={x:0,y:0,active:false};
+let joystickRight={x:0,y:0,active:false};
+const left=document.getElementById("joystickLeft"), innerLeft=left.querySelector(".joystickInner");
+const right=document.getElementById("joystickRight"), innerRight=right.querySelector(".joystickInner");
+left.addEventListener("touchstart",()=>joystickLeft.active=true);
+left.addEventListener("touchend",()=>{ joystickLeft.active=false; innerLeft.style.transform='translate(0,0)'; joystickLeft.x=0; joystickLeft.y=0; });
+left.addEventListener("touchmove",e=>{ if(!joystickLeft.active) return; const t=e.touches[0],r=left.getBoundingClientRect(); joystickLeft.x=t.clientX-r.left-60; joystickLeft.y=t.clientY-r.top-60; innerLeft.style.transform=`translate(${joystickLeft.x}px,${joystickLeft.y}px)`; });
+right.addEventListener("touchstart",()=>joystickRight.active=true);
+right.addEventListener("touchend",()=>{ joystickRight.active=false; innerRight.style.transform='translate(0,0)'; joystickRight.x=0; joystickRight.y=0; });
+right.addEventListener("touchmove",e=>{ if(!joystickRight.active) return; const t=e.touches[0],r=right.getBoundingClientRect(); joystickRight.x=t.clientX-r.left-60; joystickRight.y=t.clientY-r.top-60; innerRight.style.transform=`translate(${joystickRight.x}px,${joystickRight.y}px)`; });
+
+// --- Game Loop ---
+function animate(){
+  requestAnimationFrame(animate);
+
+  // Bewegung
+  if(joystickLeft.active){
+    controls.moveRight(joystickLeft.x*0.05);
+    controls.moveForward(-joystickLeft.y*0.05);
+  }
+  // Kamera
+  if(joystickRight.active){
+    camera.rotation.y -= joystickRight.x*0.002;
+    camera.rotation.x -= joystickRight.y*0.002;
+    camera.rotation.x = Math.max(-Math.PI/2, Math.min(Math.PI/2, camera.rotation.x));
+  }
+
+  // Auto-Shoot (wenn andere Spieler nahe)
+  for(let id in otherPlayers){
+    if(id===playerId) continue;
+    const p = otherPlayers[id];
+    const dx=p.x-camera.position.x;
+    const dz=p.z-camera.position.z;
+    const dist=Math.sqrt(dx*dx+dz*dz);
+    if(dist<5){ playerData.hp-=0.1; hpDisplay.textContent=Math.floor(playerData.hp); }
+  }
+
+  // Update Firebase
+  playerData.x=camera.position.x;
+  playerData.y=camera.position.y;
+  playerData.z=camera.position.z;
+  set(ref(db,'players/'+playerId),playerData);
+
+  // Andere Spieler darstellen
+  for(let id in otherPlayers){
+    if(id===playerId) continue;
+    let cube=scene.getObjectByName(id);
+    if(!cube){ cube=new THREE.Mesh(new THREE.BoxGeometry(1.5,2.5,1.5), new THREE.MeshStandardMaterial({color:otherPlayers[id].skin==='green'?0x00ff00:0x0000ff})); cube.name=id; scene.add(cube); }
+    cube.position.set(otherPlayers[id].x,otherPlayers[id].y,otherPlayers[id].z);
+  }
+
+  renderer.render(scene,camera);
+}
+
+animate();
+window.addEventListener('resize',()=>{ camera.aspect=window.innerWidth/window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth,window.innerHeight); });
+</script>
 </body>
 </html>
+
